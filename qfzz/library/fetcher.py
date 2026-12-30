@@ -11,42 +11,11 @@ from typing import Any
 from urllib.parse import unquote, urljoin
 
 import requests
-import yt_dlp
-from yt_dlp.networking.common import Request
-from yt_dlp.utils import DownloadError
 
 from qfzz.library.allowlist import is_allowed_url, resolve_allowed_url
+from qfzz.library.ytdlp_allowlist import AllowlistYoutubeDL
 
 logger = logging.getLogger(__name__)
-
-
-class AllowlistYoutubeDL(yt_dlp.YoutubeDL):
-    """YoutubeDL that refuses requests and redirect hops off the trusted-host allowlist."""
-
-    def urlopen(self, req):
-        if isinstance(req, str):
-            req = Request(req)
-        url = getattr(req, "url", None) or getattr(req, "full_url", None)
-        if not is_allowed_url(url):
-            raise DownloadError(f"Blocked non-allowlisted URL: {url}")
-
-        resolved = resolve_allowed_url(url)
-        if not resolved:
-            raise DownloadError(f"Blocked redirect from non-allowlisted hop: {url}")
-        if resolved != url:
-            req = Request(
-                resolved,
-                data=getattr(req, "data", None),
-                headers=getattr(req, "headers", None),
-                method=getattr(req, "method", None),
-            )
-
-        response = super().urlopen(req)
-        final_url = getattr(response, "url", resolved)
-        if not is_allowed_url(final_url):
-            response.close()
-            raise DownloadError(f"Blocked response URL off the allowlist: {final_url}")
-        return response
 
 
 def media_urls_from_info(info: dict[str, Any], base_url: str) -> list[str]:
@@ -103,6 +72,9 @@ class ContentFetcher:
             "http_headers": {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
             },
+            # Keep downloads inside yt-dlp's HTTP handlers so redirect hops stay allowlisted.
+            "external_downloader": "native",
+            "hls_prefer_native": True,
         }
 
         try:
@@ -166,15 +138,38 @@ class ContentFetcher:
                         logger.error("URL is HTML and yt-dlp failed. Cannot extract audio.")
                         return None
 
-                    response = requests.get(
-                        resolved_url,
-                        stream=True,
-                        headers=headers,
-                        timeout=30,
-                        allow_redirects=False,
-                    )
-                    if response.is_redirect or response.status_code in {301, 302, 303, 307, 308}:
-                        logger.error("Refusing direct download redirect from %s", resolved_url)
+                    current_url = resolved_url
+                    response = None
+                    for _ in range(6):
+                        if not is_allowed_url(current_url):
+                            logger.error(
+                                "Refusing direct download hop off the allowlist: %s", current_url
+                            )
+                            return None
+                        response = requests.get(
+                            current_url,
+                            stream=True,
+                            headers=headers,
+                            timeout=30,
+                            allow_redirects=False,
+                        )
+                        if response.is_redirect or response.status_code in {
+                            301,
+                            302,
+                            303,
+                            307,
+                            308,
+                        }:
+                            location = response.headers.get("Location")
+                            response.close()
+                            if not location:
+                                logger.error("Refusing direct download redirect without Location")
+                                return None
+                            current_url = urljoin(current_url, location)
+                            continue
+                        break
+                    else:
+                        logger.error("Refusing direct download after too many redirects")
                         return None
                     response.raise_for_status()
 

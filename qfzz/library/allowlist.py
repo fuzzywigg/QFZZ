@@ -10,13 +10,18 @@ import requests
 logger = logging.getLogger(__name__)
 
 # Existing trusted public-domain / CC sources used by ContentFetcher.
+# Subdomains are accepted so archive.org CDN hosts such as
+# dn710807.ca.archive.org and ia800123.us.archive.org remain reachable.
 TRUSTED_DOMAINS: tuple[str, ...] = (
     "archive.org",
+    "us.archive.org",
+    "ca.archive.org",
     "freemusicarchive.org",
     "musopen.org",
     "librivox.org",
     "wikipedia.org",
     "wikimedia.org",
+    "upload.wikimedia.org",
     "gutenberg.org",
     "jamendo.com",
     "cctrax.com",
@@ -31,6 +36,11 @@ TRUSTED_DOMAINS: tuple[str, ...] = (
     "nasa.gov",
     "esa.int",
 )
+
+
+class AllowlistProbeError(Exception):
+    """Raised when a redirect probe cannot be completed."""
+
 
 ALLOWED_SCHEMES = frozenset({"http", "https"})
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
@@ -74,9 +84,8 @@ def resolve_allowed_url(url: str, timeout: float = 5.0) -> str | None:
     Follow redirects while requiring every hop to stay on the allowlist.
 
     Returns the final URL when the chain is allowed. Returns None when the
-    original URL or any redirect target is blocked, or when the chain is too long.
-    Network errors after a successful host check leave the current URL in place
-    so a later download can fail normally.
+    original URL or any redirect target is blocked, the probe fails, or the
+    chain is too long.
     """
     current = url.strip()
     headers = {"User-Agent": DEFAULT_USER_AGENT}
@@ -86,7 +95,11 @@ def resolve_allowed_url(url: str, timeout: float = 5.0) -> str | None:
             logger.warning("Blocked ingest URL (host not allowlisted): %s", current)
             return None
 
-        location = _redirect_location(current, headers=headers, timeout=timeout)
+        try:
+            location = _redirect_location(current, headers=headers, timeout=timeout)
+        except AllowlistProbeError:
+            logger.warning("Blocked ingest URL (redirect probe failed closed): %s", current)
+            return None
         if location is None:
             return current
         if not location:
@@ -111,8 +124,8 @@ def _redirect_location(url: str, headers: dict[str, str], timeout: float) -> str
         )
         response.close()
     except requests.RequestException as exc:
-        logger.info("Redirect probe failed for %s: %s", url, exc)
-        return None
+        logger.warning("Redirect probe failed for %s: %s", url, exc)
+        raise AllowlistProbeError(str(exc)) from exc
 
     if response.status_code in REDIRECT_STATUSES or response.is_redirect:
         location = response.headers.get("Location")
