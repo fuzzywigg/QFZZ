@@ -101,16 +101,15 @@ def resolve_allowed_url(url: str, timeout: float = 5.0) -> str | None:
 def _redirect_location(url: str, headers: dict[str, str], timeout: float) -> str | None:
     """Return the next redirect Location, or None when the response is not a redirect."""
     try:
-        response = requests.head(url, headers=headers, allow_redirects=False, timeout=timeout)
-        if response.status_code in {405, 501}:
-            response = requests.get(
-                url,
-                headers=headers,
-                allow_redirects=False,
-                timeout=timeout,
-                stream=True,
-            )
-            response.close()
+        # Probe with GET so hosts that redirect only GET responses are still checked.
+        response = requests.get(
+            url,
+            headers=headers,
+            allow_redirects=False,
+            timeout=timeout,
+            stream=True,
+        )
+        response.close()
     except requests.RequestException as exc:
         logger.info("Redirect probe failed for %s: %s", url, exc)
         return None

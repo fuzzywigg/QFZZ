@@ -8,14 +8,60 @@ import os
 import re
 import uuid
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin
 
 import requests
 import yt_dlp
+from yt_dlp.networking.common import Request
+from yt_dlp.utils import DownloadError
 
 from qfzz.library.allowlist import is_allowed_url, resolve_allowed_url
 
 logger = logging.getLogger(__name__)
+
+
+class AllowlistYoutubeDL(yt_dlp.YoutubeDL):
+    """YoutubeDL that refuses requests and redirect hops off the trusted-host allowlist."""
+
+    def urlopen(self, req):
+        if isinstance(req, str):
+            req = Request(req)
+        url = getattr(req, "url", None) or getattr(req, "full_url", None)
+        if not is_allowed_url(url):
+            raise DownloadError(f"Blocked non-allowlisted URL: {url}")
+
+        resolved = resolve_allowed_url(url)
+        if not resolved:
+            raise DownloadError(f"Blocked redirect from non-allowlisted hop: {url}")
+        if resolved != url:
+            req = Request(
+                resolved,
+                data=getattr(req, "data", None),
+                headers=getattr(req, "headers", None),
+                method=getattr(req, "method", None),
+            )
+
+        response = super().urlopen(req)
+        final_url = getattr(response, "url", resolved)
+        if not is_allowed_url(final_url):
+            response.close()
+            raise DownloadError(f"Blocked response URL off the allowlist: {final_url}")
+        return response
+
+
+def media_urls_from_info(info: dict[str, Any], base_url: str) -> list[str]:
+    """Collect page and media URLs from a yt-dlp info dict."""
+    urls: list[str] = []
+    for key in ("webpage_url", "original_url", "url"):
+        value = info.get(key)
+        if value:
+            urls.append(urljoin(base_url, value))
+    for collection_name in ("formats", "requested_formats"):
+        for item in info.get(collection_name) or []:
+            value = item.get("url") if isinstance(item, dict) else None
+            if value:
+                urls.append(urljoin(base_url, value))
+    return urls
 
 
 class ContentFetcher:
@@ -60,16 +106,23 @@ class ContentFetcher:
         }
 
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with AllowlistYoutubeDL(ydl_opts) as ydl:
                 logger.info(f"Attempting fetch from source: {resolved_url}")
-                info = ydl.extract_info(resolved_url, download=True)
+                info = ydl.extract_info(resolved_url, download=False)
+                for media_url in media_urls_from_info(info, resolved_url):
+                    if not resolve_allowed_url(media_url):
+                        logger.error(
+                            "Refusing extracted media URL off the allowlist: %s", media_url
+                        )
+                        return None
 
-                final_url = info.get("webpage_url") or info.get("original_url") or resolved_url
-                if not is_allowed_url(final_url):
-                    logger.error(
-                        "Refusing download whose final URL left the allowlist: %s", final_url
-                    )
-                    return None
+                info = ydl.extract_info(resolved_url, download=True)
+                for media_url in media_urls_from_info(info, resolved_url):
+                    if not is_allowed_url(media_url):
+                        logger.error(
+                            "Refusing download whose media URL left the allowlist: %s", media_url
+                        )
+                        return None
 
                 # Metadata mapping
                 track_meta = {
