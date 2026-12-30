@@ -5,11 +5,22 @@ Simple streaming server for QFZZ.
 import http.server
 import json
 import logging
+import os
 import socketserver
 import threading
 from typing import Any
 
+from qfzz.library.allowlist import is_allowed_url
+
 logger = logging.getLogger(__name__)
+
+DEFAULT_CORS_ORIGINS = "http://localhost:3000"
+
+
+def get_allowed_cors_origins() -> list[str]:
+    """Return configured CORS origins, defaulting to the documented frontend origin."""
+    raw = os.environ.get("QFZZ_CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
 class AudioRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -23,14 +34,31 @@ class AudioRequestHandler(http.server.SimpleHTTPRequestHandler):
     DJ_MESSAGE = {"message": "Welcome to QFZZ, the Pulse of the Quantum Realm."}
     LEDGER_STATS = {"height": 0, "status": "Waiting"}
 
+    def do_OPTIONS(self):
+        """Handle CORS preflight requests."""
+        self.send_response(204)
+        self.end_headers()
+
     def do_POST(self):
         """Handle content requests."""
         if self.path == "/request":
-            content_length = int(self.headers["Content-Length"])
+            content_length = int(self.headers.get("Content-Length", "0") or 0)
             post_data = self.rfile.read(content_length)
             try:
                 data = json.loads(post_data.decode("utf-8"))
                 url = data.get("url")
+                if not is_allowed_url(url):
+                    logger.warning("Rejected /request URL: %s", url)
+                    self.send_response(400)
+                    self.send_header("Content-type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(
+                        json.dumps(
+                            {"status": "rejected", "error": "URL host is not allowlisted"}
+                        ).encode("utf-8")
+                    )
+                    return
+
                 if url and hasattr(AudioRequestHandler, "DJ_INSTANCE"):
                     # Async or Sync? For demo, sync.
                     # We need a reference to the DJ instance in the handler.
@@ -93,13 +121,13 @@ class AudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             super().do_GET()
 
     def end_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin")
+        if origin and origin in get_allowed_cors_origins():
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
-        if self.command == "OPTIONS":
-            self.send_response(200)
-            return super().end_headers()
         return super().end_headers()
 
     def log_message(self, format, *args):

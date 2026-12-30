@@ -13,6 +13,8 @@ from urllib.parse import unquote
 import requests
 import yt_dlp
 
+from qfzz.library.allowlist import is_allowed_url, resolve_allowed_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -26,42 +28,18 @@ class ContentFetcher:
     def fetch_from_url(self, url: str) -> dict[str, Any] | None:
         """
         Download audio from a URL.
-        Relaxed Mode: Warns on non-whitelisted domains but allows specific user overrides.
+
+        Refuses URLs whose hostname is not on the trusted-domain allowlist,
+        including lookalike hosts and redirect targets that leave the allowlist.
         """
-        # Trusted Public Domain / CC Sources (Verified Safe)
-        verified_domains = [
-            # Archives
-            "archive.org",
-            "freemusicarchive.org",
-            "musopen.org",
-            "librivox.org",
-            "wikipedia.org",
-            "wikimedia.org",
-            "gutenberg.org",
-            # CC / Open Content
-            "jamendo.com",
-            "cctrax.com",
-            "filmmusic.io",
-            "incompetech.com",
-            "audionautix.com",
-            "purple-planet.com",
-            "bensound.com",
-            "free-stock-music.com",
-            "tribeofnoise.com",  # Added per user request
-            # Gov / Edu
-            "loc.gov",
-            "nasa.gov",
-            "esa.int",
-        ]
+        if not is_allowed_url(url):
+            logger.error("Refusing non-allowlisted ingest URL: %s", url)
+            return None
 
-        # Check domain whitelist
-        is_verified = any(domain in url for domain in verified_domains)
-
-        if not is_verified:
-            logger.warning(
-                f"CAUTION: {url} is not in the verified domain list. Proceeding with caution."
-            )
-            # We no longer strictly block, but we mark it.
+        resolved_url = resolve_allowed_url(url)
+        if not resolved_url:
+            logger.error("Refusing ingest URL after redirect allowlist check: %s", url)
+            return None
 
         ydl_opts = {
             "format": "bestaudio/best",
@@ -83,15 +61,22 @@ class ContentFetcher:
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                logger.info(f"Attempting fetch from source: {url}")
-                info = ydl.extract_info(url, download=True)
+                logger.info(f"Attempting fetch from source: {resolved_url}")
+                info = ydl.extract_info(resolved_url, download=True)
+
+                final_url = info.get("webpage_url") or info.get("original_url") or resolved_url
+                if not is_allowed_url(final_url):
+                    logger.error(
+                        "Refusing download whose final URL left the allowlist: %s", final_url
+                    )
+                    return None
 
                 # Metadata mapping
                 track_meta = {
                     "title": info.get("title", "Unknown Title"),
                     "artist": info.get("uploader", info.get("artist", "Unknown Artist")),
                     "filename": f"{info['id']}.mp3",
-                    "genre": "External" if is_verified else "External_Unverified",
+                    "genre": "External",
                     "duration": info.get("duration", 0),
                     "source_url": url,
                 }
@@ -115,10 +100,12 @@ class ContentFetcher:
                     }
 
                     # Verify content type before downloading big files
-                    head_resp = requests.head(url, headers=headers, allow_redirects=True, timeout=5)
+                    head_resp = requests.head(
+                        resolved_url, headers=headers, allow_redirects=False, timeout=5
+                    )
                     content_type = head_resp.headers.get("Content-Type", "").lower()
 
-                    if "html" in content_type and not url.lower().endswith(
+                    if "html" in content_type and not resolved_url.lower().endswith(
                         (".mp3", ".wav", ".ogg")
                     ):
                         # It's an HTML page and we failed yt-dlp.
@@ -126,7 +113,16 @@ class ContentFetcher:
                         logger.error("URL is HTML and yt-dlp failed. Cannot extract audio.")
                         return None
 
-                    response = requests.get(url, stream=True, headers=headers, timeout=30)
+                    response = requests.get(
+                        resolved_url,
+                        stream=True,
+                        headers=headers,
+                        timeout=30,
+                        allow_redirects=False,
+                    )
+                    if response.is_redirect or response.status_code in {301, 302, 303, 307, 308}:
+                        logger.error("Refusing direct download redirect from %s", resolved_url)
+                        return None
                     response.raise_for_status()
 
                     with open(filepath, "wb") as f:
@@ -134,7 +130,7 @@ class ContentFetcher:
                             f.write(chunk)
 
                     # Smart Metadata Parsing
-                    original_name = os.path.basename(url)
+                    original_name = os.path.basename(resolved_url)
                     # Decode URL encoding
                     try:
                         clean_name = unquote(original_name)
@@ -176,7 +172,7 @@ class ContentFetcher:
                         "title": title,
                         "artist": artist,
                         "filename": filename,
-                        "genre": "External_Direct" if is_verified else "External_Direct_Unverified",
+                        "genre": "External_Direct",
                         "duration": 0,
                         "source_url": url,
                     }
