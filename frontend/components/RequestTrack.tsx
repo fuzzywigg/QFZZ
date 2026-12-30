@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Download, AlertCircle, CheckCircle } from 'lucide-react';
+import { API_BASE, isTrustedRequestUrl } from '../utils/api';
 
 export default function RequestTrack() {
     const [url, setUrl] = useState('');
@@ -12,11 +13,8 @@ export default function RequestTrack() {
         e.preventDefault();
         if (!url) return;
 
-        // Basic client-side validation for instant feedback
-        const whitelist = ['archive.org', 'freemusicarchive.org', 'musopen.org', 'librivox.org'];
-        const isValid = whitelist.some(domain => url.includes(domain));
-
-        if (!isValid) {
+        // Client-side host check for instant feedback; the server enforces the allowlist.
+        if (!isTrustedRequestUrl(url)) {
             setStatus('error');
             setMessage('URL blocked. Only trusted public domain sources allowed (Archive.org, FMA, etc).');
             return;
@@ -26,7 +24,7 @@ export default function RequestTrack() {
         setMessage('Ingesting content...');
 
         try {
-            const res = await fetch('http://localhost:8001/request', {
+            const res = await fetch(`${API_BASE}/request`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ url })
@@ -45,7 +43,7 @@ export default function RequestTrack() {
                 setStatus('error');
                 setMessage('Failed to process request. Check server logs.');
             }
-        } catch (err) {
+        } catch {
             setStatus('error');
             setMessage('Connection failed.');
         }
