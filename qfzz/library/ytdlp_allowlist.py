@@ -39,6 +39,15 @@ class AllowlistUrllibRH(UrllibRH):
 
     def _create_instance(self, proxies, cookiejar, legacy_ssl_support=None):
         opener = super()._create_instance(proxies, cookiejar, legacy_ssl_support)
+        # urllib keeps the first matching redirect handler. The opener already
+        # has yt-dlp's RedirectHandler, so replace it instead of appending.
+        for handler in list(opener.handlers):
+            if isinstance(handler, RedirectHandler) and not isinstance(handler, AllowlistRedirectHandler):
+                opener.handlers.remove(handler)
+                for mapping in (opener.handle_error,):
+                    for protocol, kinds in list(mapping.items()):
+                        for kind, handlers in list(kinds.items()):
+                            kinds[kind] = [h for h in handlers if h is not handler]
         opener.add_handler(AllowlistRedirectHandler())
         return opener
 
