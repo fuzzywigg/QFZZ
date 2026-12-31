@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import { Download, AlertCircle, CheckCircle } from 'lucide-react';
+import { API_BASE, isTrustedRequestUrl } from '../utils/api';
 
-const API_BASE = process.env.NEXT_PUBLIC_QFZZ_API_BASE || 'http://localhost:8000';
 
 export default function RequestTrack() {
     const [url, setUrl] = useState('');
@@ -14,11 +14,8 @@ export default function RequestTrack() {
         e.preventDefault();
         if (!url) return;
 
-        // Basic client-side validation for instant feedback
-        const whitelist = ['archive.org', 'freemusicarchive.org', 'musopen.org', 'librivox.org'];
-        const isValid = whitelist.some(domain => url.includes(domain));
-
-        if (!isValid) {
+        // Client-side host check for instant feedback; the server enforces the allowlist.
+        if (!isTrustedRequestUrl(url)) {
             setStatus('error');
             setMessage('URL blocked. Only trusted public domain sources allowed (Archive.org, FMA, etc).');
             return;

@@ -146,7 +146,35 @@ describe("RequestTrack", () => {
     });
   });
 
-  it("treats archive.org substring as allowlisted (current includes behavior)", async () => {
+  it("rejects an archive.org lookalike host without calling the API", async () => {
+    const user = userEvent.setup();
+    render(<RequestTrack />);
+    await user.type(
+      screen.getByPlaceholderText(/Paste URL/),
+      "https://notarchive.org/x",
+    );
+    await user.click(screen.getByRole("button", { name: "Queue" }));
+    expect(
+      screen.getByText(/URL blocked. Only trusted public domain sources/),
+    ).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a query-string bypass without calling the API", async () => {
+    const user = userEvent.setup();
+    render(<RequestTrack />);
+    await user.type(
+      screen.getByPlaceholderText(/Paste URL/),
+      "https://example.invalid/?q=archive.org",
+    );
+    await user.click(screen.getByRole("button", { name: "Queue" }));
+    expect(
+      screen.getByText(/URL blocked. Only trusted public domain sources/),
+    ).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("allows a case-mismatched Archive.org host", async () => {
     const user = userEvent.setup();
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
@@ -155,26 +183,12 @@ describe("RequestTrack", () => {
     render(<RequestTrack />);
     await user.type(
       screen.getByPlaceholderText(/Paste URL/),
-      "https://notarchive.org/x",
+      "https://Archive.org/details/demo",
     );
     await user.click(screen.getByRole("button", { name: "Queue" }));
     await waitFor(() => {
       expect(fetch).toHaveBeenCalled();
     });
-  });
-
-  it("blocks case-mismatched Archive.org host", async () => {
-    const user = userEvent.setup();
-    render(<RequestTrack />);
-    await user.type(
-      screen.getByPlaceholderText(/Paste URL/),
-      "https://Archive.org/details/demo",
-    );
-    await user.click(screen.getByRole("button", { name: "Queue" }));
-    expect(
-      screen.getByText(/URL blocked. Only trusted public domain sources/),
-    ).toBeInTheDocument();
-    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("clears input on success", async () => {

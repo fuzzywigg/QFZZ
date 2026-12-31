@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Terminal, Send, Hexagon } from 'lucide-react';
+import { API_BASE } from '../utils/api';
 
-const API_BASE = process.env.NEXT_PUBLIC_QFZZ_API_BASE || 'http://localhost:8000';
 
 export default function HiveTerminal() {
     const [messages, setMessages] = useState<{ sender: 'AI' | 'USER' | 'SYSTEM', text: string }[]>([
