@@ -25,7 +25,7 @@ class TestContentFetcher:
         ydl_cm.__enter__.return_value = ydl
         ydl_cm.__exit__.return_value = False
 
-        with patch("qfzz.library.fetcher.yt_dlp.YoutubeDL", return_value=ydl_cm):
+        with patch("qfzz.library.fetcher.AllowlistYoutubeDL", return_value=ydl_cm):
             meta = fetcher.fetch_from_url("https://archive.org/details/demo")
 
         assert meta is not None
@@ -49,10 +49,10 @@ class TestContentFetcher:
         ydl_cm.__enter__.return_value = ydl
         ydl_cm.__exit__.return_value = False
 
-        with patch("qfzz.library.fetcher.yt_dlp.YoutubeDL", return_value=ydl_cm):
+        with patch("qfzz.library.fetcher.AllowlistYoutubeDL", return_value=ydl_cm):
             meta = fetcher.fetch_from_url("https://example.com/track")
 
-        assert meta["genre"] == "External_Unverified"
+        assert meta is None
 
     def test_direct_download_fallback_mp3(self, tmp_path):
         fetcher = ContentFetcher(download_dir=str(tmp_path))
@@ -60,10 +60,12 @@ class TestContentFetcher:
         head = MagicMock()
         head.headers = {"Content-Type": "audio/mpeg"}
         get = MagicMock()
+        get.status_code = 200
+        get.is_redirect = False
         get.raise_for_status = MagicMock()
         get.iter_content.return_value = [b"audio-bytes"]
 
-        with patch("qfzz.library.fetcher.yt_dlp.YoutubeDL", side_effect=RuntimeError("ydl fail")):
+        with patch("qfzz.library.fetcher.AllowlistYoutubeDL", side_effect=RuntimeError("ydl fail")):
             with patch("requests.head", return_value=head):
                 with patch("requests.get", return_value=get):
                     meta = fetcher.fetch_from_url(
@@ -84,7 +86,7 @@ class TestContentFetcher:
         head = MagicMock()
         head.headers = {"Content-Type": "text/html; charset=utf-8"}
 
-        with patch("qfzz.library.fetcher.yt_dlp.YoutubeDL", side_effect=RuntimeError("fail")):
+        with patch("qfzz.library.fetcher.AllowlistYoutubeDL", side_effect=RuntimeError("fail")):
             with patch("requests.head", return_value=head):
                 meta = fetcher.fetch_from_url("https://example.com/page")
 
@@ -92,7 +94,7 @@ class TestContentFetcher:
 
     def test_both_paths_fail_returns_none(self, tmp_path):
         fetcher = ContentFetcher(download_dir=str(tmp_path))
-        with patch("qfzz.library.fetcher.yt_dlp.YoutubeDL", side_effect=RuntimeError("fail")):
+        with patch("qfzz.library.fetcher.AllowlistYoutubeDL", side_effect=RuntimeError("fail")):
             with patch("requests.head", side_effect=OSError("offline")):
                 assert fetcher.fetch_from_url("https://example.com/x.mp3") is None
 
@@ -101,17 +103,16 @@ class TestContentFetcher:
         head = MagicMock()
         head.headers = {"Content-Type": "audio/mpeg"}
         get = MagicMock()
+        get.status_code = 200
+        get.is_redirect = False
         get.raise_for_status = MagicMock()
         get.iter_content.return_value = [b"x"]
 
-        with patch("qfzz.library.fetcher.yt_dlp.YoutubeDL", side_effect=RuntimeError("fail")):
+        with patch("qfzz.library.fetcher.AllowlistYoutubeDL", side_effect=RuntimeError("fail")):
             with patch("requests.head", return_value=head):
                 with patch("requests.get", return_value=get):
                     meta = fetcher.fetch_from_url(
                         "https://example.com/files/Song%20Title%20by%20Cool%20Artist.mp3"
                     )
 
-        assert meta is not None
-        assert meta["genre"] == "External_Direct_Unverified"
-        assert meta["title"] == "Song Title"
-        assert meta["artist"] == "Cool Artist"
+        assert meta is None

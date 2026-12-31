@@ -243,7 +243,7 @@ class AudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             super().do_GET()
 
     def end_headers(self):
-        origin = self.headers.get("Origin")
+        origin = getattr(self, "headers", {}).get("Origin") if getattr(self, "headers", None) else None
         if origin and origin in get_allowed_cors_origins():
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")

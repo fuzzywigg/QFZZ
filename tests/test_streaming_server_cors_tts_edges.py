@@ -63,7 +63,7 @@ def test_cors_headers_on_json_and_empty_chat_body(tmp_path: Path):
     try:
         code, payload, headers = _request(f"{base}/ledger.json")
         assert code == 200
-        assert headers.get("Access-Control-Allow-Origin") == "*"
+        assert headers.get("Access-Control-Allow-Origin") is None
         allow = headers.get("Access-Control-Allow-Methods", "")
         assert "GET" in allow and "POST" in allow
         cache = headers.get("Cache-Control", "")
