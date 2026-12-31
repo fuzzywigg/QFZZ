@@ -229,7 +229,9 @@ class TestAllowlistYoutubeDLHLSAndExternalFD:
             ydl.close()
 
     def test_external_downloader_override_is_blocked(self, tmp_path):
-        ydl = AllowlistYoutubeDL({"quiet": True, "external_downloader": "ffmpeg"})
+        from yt_dlp.downloader.external import FFmpegFD
+
+        ydl = AllowlistYoutubeDL({"quiet": True})
         info = {
             "id": "ext1",
             "ext": "mp3",
@@ -238,7 +240,13 @@ class TestAllowlistYoutubeDLHLSAndExternalFD:
             "is_live": False,
         }
         try:
-            with pytest.raises(Exception, match="Blocked external downloader"):
+            with (
+                patch(
+                    "qfzz.library.ytdlp_allowlist.get_suitable_downloader",
+                    return_value=FFmpegFD,
+                ),
+                pytest.raises(Exception, match="Blocked external downloader"),
+            ):
                 ydl.dl(str(tmp_path / "out.mp3"), info)
         finally:
             ydl.close()
