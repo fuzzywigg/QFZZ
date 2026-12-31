@@ -13,6 +13,8 @@ from urllib.parse import unquote, urljoin
 import requests
 
 from qfzz.library.allowlist import is_allowed_url, resolve_allowed_url
+from yt_dlp.utils import DownloadError
+
 from qfzz.library.ytdlp_allowlist import AllowlistYoutubeDL
 
 logger = logging.getLogger(__name__)
@@ -81,6 +83,12 @@ class ContentFetcher:
             with AllowlistYoutubeDL(ydl_opts) as ydl:
                 logger.info(f"Attempting fetch from source: {resolved_url}")
                 info = ydl.extract_info(resolved_url, download=False)
+                if info.get("is_live") or any(
+                    isinstance(fmt, dict) and fmt.get("is_live")
+                    for fmt in (info.get("formats") or []) + (info.get("requested_formats") or [])
+                ):
+                    logger.error("Refusing live stream ingest URL: %s", resolved_url)
+                    return None
                 for media_url in media_urls_from_info(info, resolved_url):
                     if not resolve_allowed_url(media_url):
                         logger.error(
@@ -109,6 +117,11 @@ class ContentFetcher:
                 logger.info(f"Successfully downloaded via yt-dlp: {track_meta['title']}")
                 return track_meta
 
+        except DownloadError as e:
+            if "Blocked" in str(e):
+                logger.error("Refusing blocked yt-dlp ingest: %s", e)
+                return None
+            logger.warning(f"yt-dlp failed: {e}. Attempting direct download fallback...")
         except Exception as e:
             logger.warning(f"yt-dlp failed: {e}. Attempting direct download fallback...")
 

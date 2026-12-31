@@ -7,6 +7,8 @@ import urllib.request
 from urllib.parse import urljoin
 
 import yt_dlp
+from yt_dlp.downloader import get_suitable_downloader
+from yt_dlp.downloader.external import ExternalFD
 from yt_dlp.networking._requests import RequestsResponseAdapter, RequestsRH
 from yt_dlp.networking._urllib import RedirectHandler, UrllibRH
 from yt_dlp.networking.common import Request
@@ -96,7 +98,7 @@ class AllowlistRequestsRH(RequestsRH):
 
 
 class AllowlistYoutubeDL(yt_dlp.YoutubeDL):
-    """YoutubeDL that installs allowlist-enforcing HTTP handlers."""
+    """YoutubeDL that installs allowlist-enforcing HTTP handlers and blocks external downloaders."""
 
     def build_request_director(self, handlers, preferences=None):
         replaced = []
@@ -106,8 +108,8 @@ class AllowlistYoutubeDL(yt_dlp.YoutubeDL):
                 replaced.append(AllowlistRequestsRH)
             elif key == "Urllib":
                 replaced.append(AllowlistUrllibRH)
-            else:
-                replaced.append(handler)
+        if not replaced:
+            replaced = [AllowlistRequestsRH, AllowlistUrllibRH]
         return super().build_request_director(replaced, preferences)
 
     def urlopen(self, req):
@@ -117,3 +119,16 @@ class AllowlistYoutubeDL(yt_dlp.YoutubeDL):
         if not is_allowed_url(url):
             raise DownloadError(f"Blocked non-allowlisted URL: {url}")
         return super().urlopen(req)
+
+    def dl(self, name, info, subtitle=False, test=False):
+        if info.get("is_live"):
+            raise DownloadError("Blocked live stream download to prevent off-allowlist external fetches")
+        url = info.get("url")
+        if url and not is_allowed_url(url):
+            raise DownloadError(f"Blocked non-allowlisted URL: {url}")
+        fd_cls = get_suitable_downloader(info, self.params, to_stdout=(name == "-"))
+        if issubclass(fd_cls, ExternalFD):
+            raise DownloadError(
+                f"Blocked external downloader ({fd_cls.FD_NAME}) to enforce ingest allowlist"
+            )
+        return super().dl(name, info, subtitle=subtitle, test=test)

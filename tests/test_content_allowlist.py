@@ -130,6 +130,28 @@ class TestContentFetcherAllowlist:
         mock_ydl.assert_not_called()
 
 
+    def test_fetcher_refuses_live_hls_without_downloading(self, tmp_path):
+        ydl = MagicMock()
+        ydl.extract_info.return_value = {
+            "id": "live-demo",
+            "title": "Live HLS",
+            "is_live": True,
+            "webpage_url": "https://archive.org/details/live-demo",
+            "url": "https://archive.org/live.m3u8",
+            "protocol": "m3u8_native",
+        }
+        with (
+            patch("qfzz.library.fetcher.resolve_allowed_url", return_value="https://archive.org/details/live-demo"),
+            patch("qfzz.library.fetcher.AllowlistYoutubeDL") as mock_ydl,
+        ):
+            mock_ydl.return_value.__enter__.return_value = ydl
+            fetcher = ContentFetcher(download_dir=str(tmp_path))
+            result = fetcher.fetch_from_url("https://archive.org/details/live-demo")
+
+        assert result is None
+        ydl.extract_info.assert_called_once_with("https://archive.org/details/live-demo", download=False)
+
+
 class TestAllowlistYoutubeDL:
     def test_urlopen_rejects_non_allowlisted_request(self):
         ydl = AllowlistYoutubeDL({"quiet": True})
@@ -181,4 +203,103 @@ class TestAllowlistYoutubeDL:
             allowed_server.shutdown()
             forbidden_server.shutdown()
             allowed_server.server_close()
+            forbidden_server.server_close()
+
+
+class TestAllowlistYoutubeDLHLSAndExternalFD:
+    def test_live_hls_blocks_ffmpeg_external_downloader(self, tmp_path):
+        ydl = AllowlistYoutubeDL({"quiet": True, "external_downloader": "native", "hls_prefer_native": True})
+        info = {
+            "id": "live1",
+            "ext": "mp4",
+            "url": "https://archive.org/live.m3u8",
+            "protocol": "m3u8_native",
+            "is_live": True,
+        }
+        try:
+            with pytest.raises(Exception, match="Blocked"):
+                ydl.dl(str(tmp_path / "out.mp4"), info)
+        finally:
+            ydl.close()
+
+    def test_external_downloader_override_is_blocked(self, tmp_path):
+        ydl = AllowlistYoutubeDL({"quiet": True, "external_downloader": "ffmpeg"})
+        info = {
+            "id": "ext1",
+            "ext": "mp3",
+            "url": "https://archive.org/track.mp3",
+            "protocol": "https",
+            "is_live": False,
+        }
+        try:
+            with pytest.raises(Exception, match="Blocked external downloader"):
+                ydl.dl(str(tmp_path / "out.mp3"), info)
+        finally:
+            ydl.close()
+
+    def test_native_hls_playlist_child_off_allowlist_is_never_requested(self, monkeypatch, tmp_path):
+        monkeypatch.setattr("qfzz.library.allowlist.TRUSTED_DOMAINS", ("127.0.0.1",))
+        forbidden_hits = {"count": 0}
+
+        class ForbiddenHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                forbidden_hits["count"] += 1
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"secret-segment")
+
+            def log_message(self, format, *args):
+                return
+
+        forbidden_server = ThreadingHTTPServer(("127.0.0.1", 0), ForbiddenHandler)
+        forbidden_port = forbidden_server.server_address[1]
+
+        class PlaylistHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = (
+                    "#EXTM3U\n"
+                    "#EXT-X-VERSION:3\n"
+                    "#EXT-X-TARGETDURATION:4\n"
+                    "#EXTINF:4.0,\n"
+                    f"http://localhost:{forbidden_port}/seg0.ts\n"
+                    "#EXT-X-ENDLIST\n"
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                return
+
+        playlist_server = ThreadingHTTPServer(("127.0.0.1", 0), PlaylistHandler)
+        threading.Thread(target=forbidden_server.serve_forever, daemon=True).start()
+        threading.Thread(target=playlist_server.serve_forever, daemon=True).start()
+
+        ydl = AllowlistYoutubeDL(
+            {
+                "quiet": True,
+                "external_downloader": "native",
+                "hls_prefer_native": True,
+                "retries": 0,
+                "fragment_retries": 0,
+            }
+        )
+        info = {
+            "id": "hls1",
+            "ext": "mp4",
+            "url": f"http://127.0.0.1:{playlist_server.server_address[1]}/index.m3u8",
+            "protocol": "m3u8_native",
+            "is_live": False,
+        }
+        try:
+            with pytest.raises(Exception):
+                ydl.dl(str(tmp_path / "hls.mp4"), info)
+            assert forbidden_hits["count"] == 0
+        finally:
+            ydl.close()
+            playlist_server.shutdown()
+            forbidden_server.shutdown()
+            playlist_server.server_close()
             forbidden_server.server_close()
