@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Pause, SkipForward, Radio, Volume2, Menu, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { API_BASE } from '../utils/api';
 
 const KnowledgeGraphVisualizer = dynamic(() => import('../components/KnowledgeGraphVisualizer'), {
   ssr: false,
@@ -40,7 +42,7 @@ export default function AudioPlayer() {
 
   useEffect(() => {
     // 1. Fetch playlist
-    fetch('http://localhost:8001/playlist.json')
+    fetch(`${API_BASE}/playlist.json`)
       .then(res => res.json())
       .then(data => {
         if (data && data.length > 0) {
@@ -52,7 +54,7 @@ export default function AudioPlayer() {
 
     // 2. Poll for Ledger (every 5 seconds)
     const pollStats = setInterval(() => {
-      fetch('http://localhost:8001/ledger.json')
+      fetch(`${API_BASE}/ledger.json`)
         .then(res => res.json())
         .then(data => {
           if (data) setLedgerStats(data);
@@ -143,10 +145,10 @@ export default function AudioPlayer() {
       {isMenuOpen && (
         <div className="fixed inset-0 bg-black/90 backdrop-blur-xl z-40 flex flex-col items-center justify-center space-y-8 animate-in fade-in duration-200">
           <nav className="flex flex-col items-center gap-6 text-2xl font-light tracking-widest text-white/80">
-            <a href="/library" className="hover:text-purple-400 hover:scale-110 transition-all">Music Library</a>
-            <a href="/guide" className="hover:text-purple-400 hover:scale-110 transition-all">Listener Guide</a>
-            <a href="/about" className="hover:text-purple-400 hover:scale-110 transition-all">About QFZZ</a>
-            <a href="/contact" className="hover:text-purple-400 hover:scale-110 transition-all">Contact</a>
+            <Link href="/library" className="hover:text-purple-400 hover:scale-110 transition-all">Music Library</Link>
+            <Link href="/guide" className="hover:text-purple-400 hover:scale-110 transition-all">Listener Guide</Link>
+            <Link href="/about" className="hover:text-purple-400 hover:scale-110 transition-all">About QFZZ</Link>
+            <Link href="/contact" className="hover:text-purple-400 hover:scale-110 transition-all">Contact</Link>
           </nav>
           <div className="w-16 h-[1px] bg-white/20"></div>
           <p className="text-sm text-white/40 font-mono">v0.9.2 Beta // Quantum Stream</p>

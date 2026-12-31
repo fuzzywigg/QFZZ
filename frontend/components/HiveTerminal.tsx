@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Terminal, Send, Hexagon } from 'lucide-react';
+import { API_BASE } from '../utils/api';
 
 export default function HiveTerminal() {
     const [messages, setMessages] = useState<{ sender: 'AI' | 'USER' | 'SYSTEM', text: string }[]>([
@@ -23,7 +24,7 @@ export default function HiveTerminal() {
     // Poll for real DJ Messages and inject them as AI chatter
     useEffect(() => {
         const poll = setInterval(() => {
-            fetch('http://localhost:8001/dj_message.json')
+            fetch(`${API_BASE}/dj_message.json`)
                 .then(res => res.json())
                 .then(data => {
                     if (data && data.message) {
