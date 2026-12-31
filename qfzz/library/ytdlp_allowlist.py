@@ -122,7 +122,9 @@ class AllowlistYoutubeDL(yt_dlp.YoutubeDL):
 
     def dl(self, name, info, subtitle=False, test=False):
         if info.get("is_live"):
-            raise DownloadError("Blocked live stream download to prevent off-allowlist external fetches")
+            raise DownloadError(
+                "Blocked live stream download to prevent off-allowlist external fetches"
+            )
         url = info.get("url")
         if url and not is_allowed_url(url):
             raise DownloadError(f"Blocked non-allowlisted URL: {url}")

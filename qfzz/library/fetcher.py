@@ -11,10 +11,9 @@ from typing import Any
 from urllib.parse import unquote, urljoin
 
 import requests
-
-from qfzz.library.allowlist import is_allowed_url, resolve_allowed_url
 from yt_dlp.utils import DownloadError
 
+from qfzz.library.allowlist import is_allowed_url, resolve_allowed_url
 from qfzz.library.ytdlp_allowlist import AllowlistYoutubeDL
 
 logger = logging.getLogger(__name__)
@@ -125,123 +124,94 @@ class ContentFetcher:
         except Exception as e:
             logger.warning(f"yt-dlp failed: {e}. Attempting direct download fallback...")
 
-            # Fallback for direct files (and some others if we can scrape)
-            # We allow fallback if it LOOKS like a file or if the user forced it
-            if True:  # Always try fallback if yt-dlp fails, worst case it fails too
-                try:
-                    filename = f"direct_{uuid.uuid4().hex[:8]}.mp3"
-                    filepath = os.path.join(self.download_dir, filename)
+        # Fallback for direct files (and some others if we can scrape)
+        try:
+            filename = f"direct_{uuid.uuid4().hex[:8]}.mp3"
+            filepath = os.path.join(self.download_dir, filename)
 
-                    # Add headers to direct request
-                    headers = {
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-                    }
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+            }
 
-                    # Verify content type before downloading big files
-                    head_resp = requests.head(
-                        resolved_url, headers=headers, allow_redirects=False, timeout=5
-                    )
-                    content_type = head_resp.headers.get("Content-Type", "").lower()
+            head_resp = requests.head(
+                resolved_url, headers=headers, allow_redirects=False, timeout=5
+            )
+            content_type = head_resp.headers.get("Content-Type", "").lower()
 
-                    if "html" in content_type and not resolved_url.lower().endswith(
-                        (".mp3", ".wav", ".ogg")
-                    ):
-                        # It's an HTML page and we failed yt-dlp.
-                        # We can't do magic here without more complex scrapers.
-                        logger.error("URL is HTML and yt-dlp failed. Cannot extract audio.")
-                        return None
+            if "html" in content_type and not resolved_url.lower().endswith(
+                (".mp3", ".wav", ".ogg")
+            ):
+                logger.error("URL is HTML and yt-dlp failed. Cannot extract audio.")
+                return None
 
-                    current_url = resolved_url
-                    response = None
-                    for _ in range(6):
-                        if not is_allowed_url(current_url):
-                            logger.error(
-                                "Refusing direct download hop off the allowlist: %s", current_url
-                            )
-                            return None
-                        response = requests.get(
-                            current_url,
-                            stream=True,
-                            headers=headers,
-                            timeout=30,
-                            allow_redirects=False,
-                        )
-                        if response.is_redirect or response.status_code in {
-                            301,
-                            302,
-                            303,
-                            307,
-                            308,
-                        }:
-                            location = response.headers.get("Location")
-                            response.close()
-                            if not location:
-                                logger.error("Refusing direct download redirect without Location")
-                                return None
-                            current_url = urljoin(current_url, location)
-                            continue
-                        break
-                    else:
-                        logger.error("Refusing direct download after too many redirects")
-                        return None
-                    response.raise_for_status()
-
-                    with open(filepath, "wb") as f:
-                        for chunk in response.iter_content(chunk_size=8192):
-                            f.write(chunk)
-
-                    # Smart Metadata Parsing
-                    original_name = os.path.basename(resolved_url)
-                    # Decode URL encoding
-                    try:
-                        clean_name = unquote(original_name)
-                    except Exception:
-                        clean_name = original_name
-
-                    # Remove extension
-                    clean_name = os.path.splitext(clean_name)[0]
-
-                    # Normalize separators
-                    # Replace underscores with spaces for clearer extraction, unless it looks like a specifically formatted ID
-                    clean_name_spaces = clean_name.replace("_", " ").replace("-", " - ")
-
-                    # Heuristics for Artist - Title
-                    # We assume "Artist - Title" format often
-                    artist = "Unknown Artist"
-                    title = clean_name
-
-                    # Try splitting by " - " (which we ensured exists for dashes)
-                    parts = clean_name_spaces.split(" - ")
-                    if len(parts) >= 2:
-                        artist = parts[0].strip().title()
-                        title = " - ".join(parts[1:]).strip().title()
-                    elif " by " in clean_name_spaces.lower():
-                        parts = re.split(r" by ", clean_name_spaces, flags=re.IGNORECASE)
-                        title = parts[0].strip().title()
-                        artist = parts[1].strip().title()
-
-                    # Cleanup title
-                    if "_" in title:
-                        title = title.replace("_", " ").title()
-
-                    # Remove common junk from title
-                    title = re.sub(
-                        r"\s*\(.*?\)", "", title
-                    ).strip()  # Remove parenthesis content like (Original Mix)
-
-                    track_meta = {
-                        "title": title,
-                        "artist": artist,
-                        "filename": filename,
-                        "genre": "External_Direct",
-                        "duration": 0,
-                        "source_url": url,
-                    }
-                    logger.info(f"Successfully downloaded via direct link: {title} by {artist}")
-                    return track_meta
-
-                except Exception as direct_e:
-                    logger.error(f"Direct download also failed: {direct_e}")
+            current_url = resolved_url
+            response = None
+            for _ in range(6):
+                if not is_allowed_url(current_url):
+                    logger.error("Refusing direct download hop off the allowlist: %s", current_url)
                     return None
+                response = requests.get(
+                    current_url,
+                    stream=True,
+                    headers=headers,
+                    timeout=30,
+                    allow_redirects=False,
+                )
+                if response.is_redirect or response.status_code in {301, 302, 303, 307, 308}:
+                    location = response.headers.get("Location")
+                    response.close()
+                    if not location:
+                        logger.error("Refusing direct download redirect without Location")
+                        return None
+                    current_url = urljoin(current_url, location)
+                    continue
+                break
+            else:
+                logger.error("Refusing direct download after too many redirects")
+                return None
+            response.raise_for_status()
 
+            with open(filepath, "wb") as f:
+                for chunk in response.iter_content(chunk_size=8192):
+                    f.write(chunk)
+
+            original_name = os.path.basename(resolved_url)
+            try:
+                clean_name = unquote(original_name)
+            except Exception:
+                clean_name = original_name
+
+            clean_name = os.path.splitext(clean_name)[0]
+            clean_name_spaces = clean_name.replace("_", " ").replace("-", " - ")
+
+            artist = "Unknown Artist"
+            title = clean_name
+
+            parts = clean_name_spaces.split(" - ")
+            if len(parts) >= 2:
+                artist = parts[0].strip().title()
+                title = " - ".join(parts[1:]).strip().title()
+            elif " by " in clean_name_spaces.lower():
+                parts = re.split(r" by ", clean_name_spaces, flags=re.IGNORECASE)
+                title = parts[0].strip().title()
+                artist = parts[1].strip().title()
+
+            if "_" in title:
+                title = title.replace("_", " ").title()
+
+            title = re.sub(r"\s*\(.*?\)", "", title).strip()
+
+            track_meta = {
+                "title": title,
+                "artist": artist,
+                "filename": filename,
+                "genre": "External_Direct",
+                "duration": 0,
+                "source_url": url,
+            }
+            logger.info(f"Successfully downloaded via direct link: {title} by {artist}")
+            return track_meta
+
+        except Exception as direct_e:
+            logger.error(f"Direct download also failed: {direct_e}")
             return None

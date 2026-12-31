@@ -129,7 +129,6 @@ class TestContentFetcherAllowlist:
         assert result is None
         mock_ydl.assert_not_called()
 
-
     def test_fetcher_refuses_live_hls_without_downloading(self, tmp_path):
         ydl = MagicMock()
         ydl.extract_info.return_value = {
@@ -141,7 +140,10 @@ class TestContentFetcherAllowlist:
             "protocol": "m3u8_native",
         }
         with (
-            patch("qfzz.library.fetcher.resolve_allowed_url", return_value="https://archive.org/details/live-demo"),
+            patch(
+                "qfzz.library.fetcher.resolve_allowed_url",
+                return_value="https://archive.org/details/live-demo",
+            ),
             patch("qfzz.library.fetcher.AllowlistYoutubeDL") as mock_ydl,
         ):
             mock_ydl.return_value.__enter__.return_value = ydl
@@ -149,7 +151,9 @@ class TestContentFetcherAllowlist:
             result = fetcher.fetch_from_url("https://archive.org/details/live-demo")
 
         assert result is None
-        ydl.extract_info.assert_called_once_with("https://archive.org/details/live-demo", download=False)
+        ydl.extract_info.assert_called_once_with(
+            "https://archive.org/details/live-demo", download=False
+        )
 
 
 class TestAllowlistYoutubeDL:
@@ -208,7 +212,9 @@ class TestAllowlistYoutubeDL:
 
 class TestAllowlistYoutubeDLHLSAndExternalFD:
     def test_live_hls_blocks_ffmpeg_external_downloader(self, tmp_path):
-        ydl = AllowlistYoutubeDL({"quiet": True, "external_downloader": "native", "hls_prefer_native": True})
+        ydl = AllowlistYoutubeDL(
+            {"quiet": True, "external_downloader": "native", "hls_prefer_native": True}
+        )
         info = {
             "id": "live1",
             "ext": "mp4",
@@ -237,7 +243,9 @@ class TestAllowlistYoutubeDLHLSAndExternalFD:
         finally:
             ydl.close()
 
-    def test_native_hls_playlist_child_off_allowlist_is_never_requested(self, monkeypatch, tmp_path):
+    def test_native_hls_playlist_child_off_allowlist_is_never_requested(
+        self, monkeypatch, tmp_path
+    ):
         monkeypatch.setattr("qfzz.library.allowlist.TRUSTED_DOMAINS", ("127.0.0.1",))
         forbidden_hits = {"count": 0}
 
