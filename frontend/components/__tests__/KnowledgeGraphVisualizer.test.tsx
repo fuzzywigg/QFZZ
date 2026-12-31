@@ -54,7 +54,7 @@ describe("KnowledgeGraphVisualizer", () => {
       expect(getByTestId("force-graph").getAttribute("data-node-count")).toBe("4");
     });
     expect(getByTestId("force-graph").getAttribute("data-link-count")).toBe("1");
-    expect(fetch).toHaveBeenCalledWith("http://localhost:8001/graph.json");
+    expect(fetch).toHaveBeenCalledWith("http://localhost:8000/graph.json");
     const colors = getByTestId("force-graph").getAttribute("data-colors") || "";
     expect(colors).toContain("#8b5cf6");
     expect(colors).toContain("#3b82f6");

@@ -105,6 +105,8 @@ pip install -r requirements.txt
 python main.py
 ```
 
+The station API listens on `http://localhost:8000`. Start the player with `cd frontend && npm run dev` (`http://localhost:3000`). Override the player API with `NEXT_PUBLIC_QFZZ_API_BASE` if needed.
+
 ### Basic Usage
 
 #### Running the Full GUI Application

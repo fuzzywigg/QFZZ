@@ -20,7 +20,7 @@ def test_end_headers_options_sends_200_and_cors():
 
     handler.send_response.assert_called_once_with(200)
     header_names = [c.args[0] for c in handler.send_header.call_args_list]
-    assert "Access-Control-Allow-Origin" in header_names
+    assert "Access-Control-Allow-Origin" not in header_names
     assert "Access-Control-Allow-Methods" in header_names
     assert "Access-Control-Allow-Headers" in header_names
     super_end.assert_called_once()

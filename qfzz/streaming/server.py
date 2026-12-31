@@ -5,12 +5,23 @@ Simple streaming server for QFZZ.
 import http.server
 import json
 import logging
+import os
 import socketserver
 import threading
 from base64 import b64encode
 from urllib.parse import urlparse
 
+from qfzz.library.allowlist import is_allowed_url
+
 logger = logging.getLogger(__name__)
+
+DEFAULT_CORS_ORIGINS = "http://localhost:3000"
+
+
+def get_allowed_cors_origins() -> list[str]:
+    """Return configured CORS origins, defaulting to the documented frontend origin."""
+    raw = os.environ.get("QFZZ_CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
 class AudioRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -57,6 +68,13 @@ class AudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             try:
                 data = self._read_json_body()
                 url = data.get("url")
+                if not is_allowed_url(url):
+                    logger.warning("Rejected /request URL: %s", url)
+                    self._send_json(
+                        {"status": "rejected", "error": "URL host is not allowlisted"},
+                        400,
+                    )
+                    return
                 if url and hasattr(AudioRequestHandler, "DJ_INSTANCE"):
                     # Async or Sync? For demo, sync.
                     # We need a reference to the DJ instance in the handler.
@@ -225,7 +243,10 @@ class AudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             super().do_GET()
 
     def end_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = getattr(self, "headers", {}).get("Origin") if getattr(self, "headers", None) else None
+        if origin and origin in get_allowed_cors_origins():
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
 

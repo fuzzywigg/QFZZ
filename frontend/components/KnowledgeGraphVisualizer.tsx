@@ -2,6 +2,11 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
+import { API_BASE } from '../utils/api';
+
+type GraphNode = {
+    type?: string;
+};
 
 export default function KnowledgeGraphVisualizer() {
     const [graphData, setGraphData] = useState({ nodes: [], links: [] });
@@ -17,7 +22,7 @@ export default function KnowledgeGraphVisualizer() {
             });
         }
 
-        fetch('http://localhost:8001/graph.json')
+        fetch(`${API_BASE}/graph.json`)
             .then(res => res.json())
             .then(data => {
                 if (data) {
@@ -37,7 +42,7 @@ export default function KnowledgeGraphVisualizer() {
                 height={dimensions.height}
                 graphData={graphData}
                 nodeLabel="id"
-                nodeColor={(node: any) => {
+                nodeColor={(node: GraphNode) => {
                     if (node.type === 'track') return '#8b5cf6'; // Purple
                     if (node.type === 'artist') return '#3b82f6'; // Blue
                     if (node.type === 'genre') return '#ec4899'; // Pink
